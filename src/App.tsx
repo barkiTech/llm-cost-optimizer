@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { PlainEnglishIntake } from './components/PlainEnglishIntake';
 import { WorkloadForm, createDefaultLine } from './components/WorkloadForm';
 import { ResultsView } from './components/ResultsView';
 import { calculateTotalReport, type WorkloadLine } from './lib/costEngine';
@@ -63,6 +64,7 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-8 space-y-10">
+        <PlainEnglishIntake onApplyWorkloads={setLines} />
         <WorkloadForm lines={lines} onChange={setLines} />
         <ResultsView report={report} />
       </main>
