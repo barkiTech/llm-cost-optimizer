@@ -1,16 +1,24 @@
 import { ImageResponse } from '@vercel/og';
 import { createElement } from 'react';
 
-export const config = {
-  runtime: 'edge',
-};
+interface ApiReq {
+  query?: { annual?: string | string[]; monthly?: string | string[] };
+}
 
-export default function handler(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const annual = searchParams.get('annual') || '$0';
-  const monthly = searchParams.get('monthly') || '$0';
+interface ApiRes {
+  setHeader: (name: string, value: string) => void;
+  status: (code: number) => { send: (body: Buffer) => void };
+}
 
-  return new ImageResponse(
+export default async function handler(req: ApiReq, res: ApiRes) {
+  const annual = Array.isArray(req.query?.annual)
+    ? req.query.annual[0]
+    : req.query?.annual || '$0';
+  const monthly = Array.isArray(req.query?.monthly)
+    ? req.query.monthly[0]
+    : req.query?.monthly || '$0';
+
+  const imageResponse = new ImageResponse(
     createElement(
       'div',
       {
@@ -58,4 +66,9 @@ export default function handler(req: Request) {
     ),
     { width: 1200, height: 630 }
   );
+
+  const arrayBuffer = await imageResponse.arrayBuffer();
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+  return res.status(200).send(Buffer.from(arrayBuffer));
 }
