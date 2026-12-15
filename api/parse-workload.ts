@@ -40,7 +40,7 @@ Return ONLY valid JSON matching this exact structure:
   ]
 }
 Rules:
-- Map "GPT-4" or "OpenAI flagship" to "openai-flagship", "GPT-4o-mini" to "openai-mid", "Claude Sonnet" to "anthropic-mid", "Claude Opus" to "anthropic-flagship", "Gemini Pro" to "google-flagship", "Gemini Flash" to "google-mid".
+- Map "GPT-4" or "OpenAI flagship" to "openai-flagship", "GPT-4o-mini" to "openai-mid", "Claude Sonnet" to "anthropic-mid", "Claude Opus" to "anthropic-flagship", "Gemini Pro" to "google-ship", "Gemini Flash" to "google-mid".
 - If token counts are missing, estimate realistic defaults (e.g. 800 input / 300 output for chat, 400 input / 50 output for classification) and include "avgInputTokens" and "avgOutputTokens" in "inferredFields".
 - If "long system prompt" or "shared context" is mentioned, set repeatedPrefixShare around 0.6 and mark "repeatedPrefixShare" in "inferredFields".
 - If "nightly" or "batch" or "offline" is mentioned, set asyncShare to 1.0.`;
@@ -103,23 +103,44 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     const timeout = setTimeout(() => controller.abort(), 12000);
 
     const cleanKey = apiKey.trim();
-    const endpoint = cleanKey.startsWith('AQ.')
-      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(cleanKey)}`
-      : `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(cleanKey)}`;
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.1,
-        },
-      }),
+    const payload = JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
+      },
     });
+
+    // 1. Primary: Gemini Developer API with x-goog-api-key header (supports both AIzaSy and AQ. auth keys)
+    let response = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cleanKey,
+        },
+        signal: controller.signal,
+        body: payload,
+      }
+    );
+
+    // 2. Fallback for AQ. keys: Vertex AI Express endpoint with x-goog-api-key header
+    if (!response.ok && cleanKey.startsWith('AQ.')) {
+      response = await fetch(
+        'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': cleanKey,
+          },
+          signal: controller.signal,
+          body: payload,
+        }
+      );
+    }
 
     clearTimeout(timeout);
 
@@ -131,9 +152,9 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       });
     }
 
-   const data = (await response.json()) as {
-  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-};
+    const data = (await response.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText) {
       return res.status(502).json({
