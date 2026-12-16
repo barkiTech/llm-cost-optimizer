@@ -50,21 +50,18 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // Reset daily spend counter on a new UTC day
   const today = new Date().toISOString().slice(0, 10);
   if (today !== currentDay) {
     currentDay = today;
     dailySpendUsd = 0;
   }
 
-  // Enforce hard $5/day cap
   if (dailySpendUsd >= DAILY_CAP_USD) {
     return res.status(503).json({
       error: 'Daily AI intake budget ($5.00) reached. Please enter your workload manually below.',
     });
   }
 
-  // Enforce per-IP rate limit
   const forwarded = req.headers['x-forwarded-for'];
   const ip = Array.isArray(forwarded)
     ? forwarded[0]
@@ -83,7 +80,6 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     ipRequests.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
   }
 
-  // Enforce max input length
   const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
   if (!prompt || prompt.length > 1500) {
     return res.status(400).json({
@@ -100,12 +96,31 @@ export default async function handler(req: ApiReq, res: ApiRes) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(), 15000);
     const cleanKey = apiKey.trim();
 
     let response: Response;
 
-    if (cleanKey.startsWith('gsk_')) {
+    if (cleanKey.startsWith('sk-or-')) {
+      response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cleanKey}`,
+          'HTTP-Referer': 'https://llm-cost-optimizer-xi.vercel.app',
+          'X-Title': 'LLM Cost Optimizer',
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: 'openrouter/free',
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+    } else if (cleanKey.startsWith('gsk_')) {
       response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -169,10 +184,13 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       });
     }
 
-    // Track conservative estimated cost (~$0.002 per request max) toward the $5/day cap
     dailySpendUsd += 0.002;
 
-    const parsedJson = JSON.parse(rawText);
+    const cleanedJson = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsedJson = JSON.parse(cleanedJson);
     const validated = validateIntakeOutput(parsedJson);
 
     if (!validated.success) {
