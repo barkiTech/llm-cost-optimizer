@@ -13,8 +13,12 @@ interface ApiRes {
 export default async function handler(req: ApiReq, res: ApiRes) {
   const id = String(req.query?.id || '');
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173';
-  const proto = String(host).includes('localhost') ? 'http' : 'https';
+  const isLocal = String(host).includes('localhost');
+  const proto = isLocal ? 'http' : 'https';
   const origin = `${proto}://${host}`;
+  const publicOrigin = isLocal
+    ? origin
+    : process.env.PUBLIC_SITE_URL || 'https://llm-cost-optimizer-xi.vercel.app';
 
   let annualText = '$0';
   let monthlyText = '$0';
@@ -39,7 +43,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     }
   }
 
-  const ogImageUrl = `${origin}/api/og?annual=${encodeURIComponent(annualText)}&monthly=${encodeURIComponent(monthlyText)}`;
+  const ogImageUrl = `${publicOrigin}/api/og?annual=${encodeURIComponent(annualText)}&monthly=${encodeURIComponent(monthlyText)}`;
   const metaTags = `
     <title>Saved ${annualText}/yr on LLM APIs — Meterline Cost Optimizer</title>
     <meta property="og:title" content="Potential LLM Savings: ${annualText}/year" />
@@ -53,13 +57,31 @@ export default async function handler(req: ApiReq, res: ApiRes) {
   `;
 
   try {
-    const htmlRes = await fetch(`${origin}/index.html`);
-    let html = await htmlRes.text();
+    let html = '';
+    const primaryRes = await fetch(`${origin}/index.html`);
+    const primaryText = await primaryRes.text();
+
+    if (primaryRes.ok && primaryText.includes('id="root"')) {
+      html = primaryText;
+    } else if (origin !== publicOrigin) {
+      const fallbackRes = await fetch(`${publicOrigin}/index.html`);
+      const fallbackText = await fallbackRes.text();
+      if (fallbackRes.ok && fallbackText.includes('id="root"')) {
+        html = fallbackText;
+      }
+    }
+
+    if (!html) {
+      throw new Error('Unable to load app shell');
+    }
+
     html = html.replace('</head>', `${metaTags}</head>`);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.status(200).send(html);
   } catch {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    return res.status(200).send(`<!doctype html><html><head>${metaTags}</head><body><p>Loading report...</p></body></html>`);
+    return res
+      .status(200)
+      .send(`<!doctype html><html><head>${metaTags}</head><body><p>Loading report...</p></body></html>`);
   }
 }

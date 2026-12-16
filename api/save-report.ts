@@ -79,8 +79,11 @@ export default async function handler(req: ApiReq, res: ApiRes) {
   }
 
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173';
-  const proto = String(host).includes('localhost') ? 'http' : 'https';
-  const shareUrl = `${proto}://${host}/report/${data.id}`;
+  const isLocal = String(host).includes('localhost');
+  const baseUrl = isLocal
+    ? `http://${host}`
+    : process.env.PUBLIC_SITE_URL || 'https://llm-cost-optimizer-xi.vercel.app';
+  const shareUrl = `${baseUrl}/report/${data.id}`;
 
   const resendKey = process.env.RESEND_API_KEY;
   if (resendKey) {
