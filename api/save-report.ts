@@ -72,7 +72,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     .single();
 
   if (error || !data) {
-    return res.status(500).json({ error: 'Failed to save report.' });
+    console.error('Supabase insert error:', error);
+    return res.status(500).json({
+      error: `Failed to save report: ${error?.message || 'No data returned'}`,
+    });
   }
 
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173';
